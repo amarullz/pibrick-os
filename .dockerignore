@@ -1,0 +1,8 @@
+images/
+work/
+output/
+driver/*.deb
+.prepared
+.git/
+*.img
+*.img.xz

@@ -1,0 +1,14 @@
+ca-certificates
+console-setup
+git
+iw
+network-manager
+plymouth
+plymouth-themes
+python3
+raspi-config
+raspi-firmware
+rfkill
+firmware-brcm80211
+wpasupplicant
+whiptail

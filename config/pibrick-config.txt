@@ -1,0 +1,23 @@
+##
+## piBrick OS Configurations
+##
+
+## Enable UART Debug for Bottom USB-C
+enable_uart=1
+uart_2ndstage=1
+dtparam=uart0_console=on
+
+## Enable onboard Wi-Fi
+dtparam=wifi=on
+
+## Enable Camera
+dtoverlay=ov5647,cam0
+
+## Uncomment to activate pcie-gen3
+# dtparam=pciex1_gen=3
+
+## Uncomment to use External Wifi/BT Antenna
+# dtparam=ant2
+
+## Uncomment to activate USBEXT VBUS on Boot
+# gpio=21=op,dh

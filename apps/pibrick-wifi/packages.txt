@@ -1,0 +1,3 @@
+# Required by the piBrick Wi-Fi terminal user interface
+network-manager
+whiptail

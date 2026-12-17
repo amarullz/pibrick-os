@@ -1,0 +1,6 @@
+/.prepared
+/work/
+/output/
+/images/*
+!/images/.gitkeep
+

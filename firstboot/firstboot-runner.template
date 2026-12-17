@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT="/root/firstboot"
+FLAVOUR="__FLAVOUR__"
+SCRIPT="$ROOT/${FLAVOUR}-firstboot.sh"
+SERVICE="/etc/systemd/system/pibrick-firstboot.service"
+
+echo "[piBrick firstboot] Starting ${FLAVOUR} first-boot tasks"
+[[ -x "$SCRIPT" ]] || { echo "Missing firstboot script: $SCRIPT" >&2; exit 1; }
+"$SCRIPT"
+
+echo "[piBrick firstboot] First-boot tasks completed; removing one-shot setup"
+rm -rf "$ROOT"
+rm -f "$SERVICE" /etc/systemd/system/multi-user.target.wants/pibrick-firstboot.service
+systemctl daemon-reload
+sync
+echo "[piBrick firstboot] Rebooting"
+systemctl reboot

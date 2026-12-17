@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+# piBrick Wi-Fi TUI - simple NetworkManager front end for terminal users.
+set -Eeuo pipefail
+
+APP_NAME="piBrick Wi-Fi"
+
+fail() {
+    printf '%s: %s\n' "$APP_NAME" "$*" >&2
+    exit 1
+}
+
+# The TUI performs connection changes and may need elevated privileges.
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+    command -v sudo >/dev/null 2>&1 || fail "Please run with sudo."
+    exec sudo -- "$0" "$@"
+fi
+
+for cmd in nmcli whiptail; do
+    command -v "$cmd" >/dev/null 2>&1 || fail "Required command '$cmd' is missing. Install the packages listed in apps/pibrick-wifi/packages.txt."
+done
+
+if ! systemctl is-active --quiet NetworkManager; then
+    whiptail --title "$APP_NAME" --msgbox \
+        "NetworkManager is not running.\n\nStart it with:\n  systemctl enable --now NetworkManager" 12 64
+    exit 1
+fi
+
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pibrick-wifi.XXXXXX")"
+trap 'rm -rf -- "$TMP_DIR"' EXIT
+
+wifi_devices() {
+    nmcli -t -f DEVICE,TYPE device status 2>/dev/null \
+        | awk -F: '$2 == "wifi" { print $1 }'
+}
+
+choose_wifi_device() {
+    local -a devices=()
+    local item
+    mapfile -t devices < <(wifi_devices)
+    ((${#devices[@]} > 0)) || return 1
+
+    if ((${#devices[@]} == 1)); then
+        printf '%s' "${devices[0]}"
+        return 0
+    fi
+
+    local -a menu=()
+    for item in "${devices[@]}"; do
+        menu+=("$item" "Wi-Fi interface")
+    done
+    whiptail --title "$APP_NAME" --menu "Select a Wi-Fi adapter:" 15 64 6 \
+        "${menu[@]}" 3>&1 1>&2 2>&3
+}
+
+wifi_state() {
+    nmcli -t -f WIFI radio 2>/dev/null | head -n1
+}
+
+show_message() {
+    whiptail --title "$APP_NAME" --msgbox "$1" 12 68
+}
+
+show_error() {
+    whiptail --title "$APP_NAME - Error" --msgbox "$1" 12 72
+}
+
+connect_to_network() {
+    local iface="$1" ssid="$2" password="" result
+    local hidden="${3:-no}"
+
+    if [[ -z "$ssid" ]]; then
+        show_error "The network name (SSID) cannot be empty."
+        return 1
+    fi
+
+    if [[ "$hidden" == "yes" ]]; then
+        ssid="$(whiptail --title "$APP_NAME" --inputbox "Enter the hidden Wi-Fi network name (SSID):" 10 68 3>&1 1>&2 2>&3)" || return 0
+        [[ -n "$ssid" ]] || return 0
+    fi
+
+    password="$(whiptail --title "$APP_NAME" --passwordbox \
+        "Password for:\n$ssid\n\nLeave empty for an open network." 12 68 3>&1 1>&2 2>&3)" || return 0
+
+    if [[ "$hidden" == "yes" ]]; then
+        if [[ -n "$password" ]]; then
+            result="$(nmcli --wait 35 device wifi connect "$ssid" password "$password" hidden yes ifname "$iface" 2>&1)" || {
+                show_error "Could not connect to '$ssid'.\n\n$result"
+                return 1
+            }
+        else
+            result="$(nmcli --wait 35 device wifi connect "$ssid" hidden yes ifname "$iface" 2>&1)" || {
+                show_error "Could not connect to '$ssid'.\n\n$result"
+                return 1
+            }
+        fi
+    else
+        if [[ -n "$password" ]]; then
+            result="$(nmcli --wait 35 device wifi connect "$ssid" password "$password" ifname "$iface" 2>&1)" || {
+                show_error "Could not connect to '$ssid'.\n\n$result"
+                return 1
+            }
+        else
+            result="$(nmcli --wait 35 device wifi connect "$ssid" ifname "$iface" 2>&1)" || {
+                show_error "Could not connect to '$ssid'.\n\n$result"
+                return 1
+            }
+        fi
+    fi
+
+    show_message "Connected successfully.\n\n$result"
+}
+
+scan_and_connect() {
+    local iface ssid
+    local -a ssids=() menu=()
+    local line
+
+    iface="$(choose_wifi_device)" || {
+        show_error "No Wi-Fi adapter was found. Check that the adapter is enabled and its driver is loaded."
+        return
+    }
+
+    nmcli radio wifi on >/dev/null 2>&1 || true
+    whiptail --title "$APP_NAME" --infobox "Scanning for nearby Wi-Fi networks..." 7 58
+
+    # Query only SSID values. This avoids fragile parsing of nmcli's escaped
+    # colon-delimited multi-column output and preserves SSIDs containing spaces.
+    mapfile -t ssids < <(nmcli -g SSID device wifi list ifname "$iface" --rescan yes 2>/dev/null \
+        | sed '/^[[:space:]]*$/d' | awk '!seen[$0]++')
+
+    menu=()
+    for line in "${ssids[@]}"; do
+        menu+=("$line" "Wi-Fi network")
+    done
+    menu+=("__HIDDEN__" "Connect to a hidden network")
+
+    if ((${#menu[@]} == 0)); then
+        show_message "No Wi-Fi networks were found. You can try scanning again or connect to a hidden network."
+        return
+    fi
+
+    ssid="$(whiptail --title "$APP_NAME" --menu "Select a network on $iface:" 20 72 12 \
+        "${menu[@]}" 3>&1 1>&2 2>&3)" || return 0
+
+    if [[ "$ssid" == "__HIDDEN__" ]]; then
+        connect_to_network "$iface" "" yes
+    else
+        connect_to_network "$iface" "$ssid" no
+    fi
+}
+
+saved_connections() {
+    local -a names=() menu=()
+    local name choice
+    mapfile -t names < <(nmcli -g NAME connection show 2>/dev/null | awk 'NF && !seen[$0]++')
+
+    if ((${#names[@]} == 0)); then
+        show_message "There are no saved connection profiles."
+        return
+    fi
+
+    for name in "${names[@]}"; do
+        menu+=("$name" "Saved connection")
+    done
+
+    choice="$(whiptail --title "$APP_NAME" --menu "Choose a saved connection:" 20 72 12 \
+        "${menu[@]}" 3>&1 1>&2 2>&3)" || return 0
+
+    local action
+    action="$(whiptail --title "$APP_NAME" --menu "What do you want to do with '$choice'?" 14 68 4 \
+        up "Connect / activate" \
+        forget "Forget / delete" \
+        cancel "Cancel" 3>&1 1>&2 2>&3)" || return 0
+
+    case "$action" in
+        up)
+            local result
+            if result="$(nmcli --wait 30 connection up id "$choice" 2>&1)"; then
+                show_message "Connection activated.\n\n$result"
+            else
+                show_error "Could not activate '$choice'.\n\n$result"
+            fi
+            ;;
+        forget)
+            if whiptail --title "$APP_NAME" --yesno "Permanently forget '$choice'?" 9 64; then
+                local result
+                if result="$(nmcli connection delete id "$choice" 2>&1)"; then
+                    show_message "Saved connection removed.\n\n$result"
+                else
+                    show_error "Could not remove '$choice'.\n\n$result"
+                fi
+            fi
+            ;;
+    esac
+}
+
+network_status() {
+    local report
+    {
+        printf 'Wi-Fi radio: %s\n\n' "$(wifi_state)"
+        printf '%s\n' '--- Devices ---'
+        nmcli device status 2>&1
+        printf '\n%s\n' '--- Active connections ---'
+        nmcli connection show --active 2>&1
+    } >"$TMP_DIR/status.txt"
+    whiptail --title "$APP_NAME - Network status" --textbox "$TMP_DIR/status.txt" 22 78
+}
+
+toggle_wifi() {
+    local state
+    state="$(wifi_state)"
+    if [[ "$state" == "enabled" ]]; then
+        if nmcli radio wifi off; then
+            show_message "Wi-Fi has been disabled."
+        else
+            show_error "Could not disable Wi-Fi."
+        fi
+    else
+        if nmcli radio wifi on; then
+            show_message "Wi-Fi has been enabled."
+        else
+            show_error "Could not enable Wi-Fi."
+        fi
+    fi
+}
+
+main_menu() {
+    local choice state
+    while true; do
+        state="$(wifi_state)"
+        choice="$(whiptail --title "$APP_NAME" --menu \
+            "Wi-Fi radio: ${state:-unknown}\nChoose an action:" 19 72 8 \
+            scan "Scan and connect to Wi-Fi" \
+            saved "Manage saved connections" \
+            toggle "Turn Wi-Fi on / off" \
+            status "Network status" \
+            quit "Exit" 3>&1 1>&2 2>&3)" || exit 0
+
+        case "$choice" in
+            scan) scan_and_connect ;;
+            saved) saved_connections ;;
+            toggle) toggle_wifi ;;
+            status) network_status ;;
+            quit) exit 0 ;;
+        esac
+    done
+}
+
+main_menu

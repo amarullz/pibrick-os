@@ -1,0 +1,17 @@
+# GNOME full desktop based on TheMaroonHatHacker/gnomeforpi full install.
+gnome
+gnome-core
+gnome-software
+gnome-shell
+gnome-tweaks
+gnome-themes-extra
+adwaita-icon-theme
+network-manager-gnome
+xorg
+rpi-chromium-mods
+chromium
+piclone
+gnome-shell-extension-manager
+gnome-shell-extensions
+gnome-shell-extension-blur-my-shell
+dconf-cli
