@@ -16,21 +16,26 @@ apt-get install -y --no-install-recommends gdm3
 
 mapfile -t DESKTOP_PACKAGES < <(grep -Ev '^[[:space:]]*(#|$)' /root/pibrick-desktop-packages.txt)
 ((${#DESKTOP_PACKAGES[@]})) || { echo "GNOME package manifest is empty" >&2; exit 1; }
-echo "[2/5] Installing GNOME desktop and applications"
-apt-get install -y --install-recommends "${DESKTOP_PACKAGES[@]}"
+echo "[2/5] Installing GNOME desktop and selected essential applications"
+apt-get install -y --no-install-recommends "${DESKTOP_PACKAGES[@]}"
 
-echo "[3/5] Removing conflicting desktop packages"
-# Remove leftovers from any old mobile/Phosh experiment.
+echo "[3/5] Removing optional applications and conflicting desktop packages"
+# Keep the GNOME shell/session/settings/file-management experience intact,
+# but remove optional applications that are not part of the piBrick desktop.
 REMOVE_PACKAGES=()
-for package in phosh phosh-common phoc squeekboard phosh-mobile-settings phosh-plugins phosh-osk-stub phosh-tour plasma-mobile-core plasma-mobile plasma-mobile-full; do
+for package in libreoffice-common libreoffice-core libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-draw libreoffice-math libreoffice-base evolution evolution-common evolution-data-server evolution-ews rhythmbox gnome-maps gnome-weather gnome-tour gnome-user-docs yelp gnome-music gnome-maps gnome-clocks gnome-sound-recorder gnome-logs gnome-characters gnome-font-viewer gnome-disk-utility gnome-games phosh phosh-common phoc squeekboard phosh-mobile-settings phosh-plugins phosh-osk-stub phosh-tour plasma-mobile-core plasma-mobile plasma-mobile-full; do
     if dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
         REMOVE_PACKAGES+=("$package")
     fi
 done
 if ((${#REMOVE_PACKAGES[@]})); then
     apt-get purge -y "${REMOVE_PACKAGES[@]}"
-    apt-get autoremove -y
+    apt-get autoremove --purge -y
 fi
+
+# Remove stale package caches and generated apt lists before image export.
+apt-get autoremove --purge -y
+apt-get clean
 
 # Firefox is intentionally excluded; Chromium is the supported browser.
 if dpkg-query -W -f='${Status}' firefox-esr 2>/dev/null | grep -q 'install ok installed'; then
@@ -63,7 +68,7 @@ install -d -m 0755 /etc/pibrick-os
 printf '%s\n' "$PIBRICK_DESKTOP_FLAVOUR" > /etc/pibrick-os/desktop-flavour
 printf '%s\n' "$PIBRICK_DESKTOP_FLAVOUR" > /etc/pibrick-os/build-flavour
 
-# GDM3 is used for both desktop variants, including KDE.
+# Use GDM3 as the GNOME display manager.
 install -d -m 0755 /etc/X11
 printf '%s\n' /usr/sbin/gdm3 > /etc/X11/default-display-manager
 

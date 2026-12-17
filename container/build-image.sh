@@ -2,7 +2,7 @@
 # All host-side build orchestration, image helpers and stage logic live here.
 set -Eeuo pipefail
 
-BUILDER_VERSION=7
+BUILDER_VERSION=8
 FULL_IMAGE_GIB=8
 CONFIG_FILE="/workspace/pibrick-os.ini"
 BUILD_SUCCESS=0
@@ -559,14 +559,12 @@ unmount_image_rootfs
 
 run_full_stage() {
     local WORK="$1"
-    local FLAVOUR="${DESKTOP_FLAVOUR:?DESKTOP_FLAVOUR must be gnome or kde}"
+    local FLAVOUR="${DESKTOP_FLAVOUR:?DESKTOP_FLAVOUR must be gnome}"
     local IMG="$WORK/full.img"
     local TARGET_GIB="${FULL_IMAGE_GIB:-8}"
-    case "$FLAVOUR" in
-        gnome) local GUEST_SCRIPT="/workspace/guest/gnome-install.sh"; local PACKAGE_FILE="/workspace/config/gnome-packages.txt" ;;
-        kde) local GUEST_SCRIPT="/workspace/guest/kde-install.sh"; local PACKAGE_FILE="/workspace/config/kde-packages.txt" ;;
-        *) die "Unsupported desktop flavour: $FLAVOUR" ;;
-    esac
+    [[ "$FLAVOUR" == "gnome" ]] || die "Unsupported desktop flavour: $FLAVOUR"
+    local GUEST_SCRIPT="/workspace/guest/gnome-install.sh"
+    local PACKAGE_FILE="/workspace/config/gnome-packages.txt"
     [[ -s "$IMG" ]] || die "Full-build working image is missing: $IMG"
     [[ -f "$GUEST_SCRIPT" && -f "$PACKAGE_FILE" ]] || die "Desktop installer or package manifest is missing"
     mount_image_rootfs "$IMG" "$WORK" "$TARGET_GIB"
@@ -611,7 +609,7 @@ for command_name in losetup mount umount chroot xz apt-get sha256sum sfdisk part
     command -v "$command_name" >/dev/null 2>&1 || die "Missing build tool: $command_name"
 done
 
-mkdir -p "$WORK_BASE" "$OUT_DIR/minimal" "$OUT_DIR/minimal/xz" "$OUT_DIR/full/gnome" "$OUT_DIR/full/kde" "$IMAGE_DIR"
+mkdir -p "$WORK_BASE" "$OUT_DIR/minimal" "$OUT_DIR/minimal/xz" "$OUT_DIR/full/gnome" "$IMAGE_DIR"
 
 clear || true
 cat <<'BANNER'
@@ -621,7 +619,7 @@ cat <<'BANNER'
 
 Two-stage image builder:
   1. Minimal: Raspberry Pi OS + CM5 kernel + piBrick drivers
-  2. Full:    GNOME Full or KDE Desktop
+  2. Full:    GNOME Desktop
 
 A successful minimal image is saved and can be reused
 for building another desktop flavour later.
@@ -751,7 +749,7 @@ if [[ -n "$RESUME_WORK" ]]; then
     [[ "${BUILDER_VERSION:-}" == "$BUILDER_VERSION" ]] ||
         die "This workspace was created by an incompatible builder version. Keep it for reference and start a new build."
     [[ "$OUTPUT_NAME" =~ ^[a-zA-Z0-9._-]+$ ]] || die "Saved output name is invalid"
-    [[ "$DESKTOP_FLAVOUR" == "minimal" || "$DESKTOP_FLAVOUR" == "gnome" || "$DESKTOP_FLAVOUR" == "kde" ]] || die "Saved build flavour is invalid"
+    [[ "$DESKTOP_FLAVOUR" == "minimal" || "$DESKTOP_FLAVOUR" == "gnome" ]] || die "Saved build flavour is invalid (KDE builds are no longer supported)"
     [[ "$INPUT_KIND" == "clean" || "$INPUT_KIND" == "minimal" ]] || die "Saved input type is invalid"
     echo
     echo "Resuming workspace: ${WORK##*/}"
@@ -834,14 +832,12 @@ else
     echo
     echo "Choose build flavour:"
     echo "  1. Minimal only"
-    echo "  2. GNOME Full (gnomeforpi-based)"
-    echo "  3. KDE Plasma Desktop (Standard)"
+    echo "  2. GNOME Desktop"
     read -r -p "Build flavour [1]: " desktop_choice
     desktop_choice="${desktop_choice:-1}"
     case "$desktop_choice" in
         1) DESKTOP_FLAVOUR="minimal"; DESKTOP_LABEL="Minimal only" ;;
-        2) DESKTOP_FLAVOUR="gnome"; DESKTOP_LABEL="GNOME Full" ;;
-        3) DESKTOP_FLAVOUR="kde"; DESKTOP_LABEL="KDE Plasma Desktop" ;;
+        2) DESKTOP_FLAVOUR="gnome"; DESKTOP_LABEL="GNOME" ;;
         *) die "Invalid build flavour" ;;
     esac
 

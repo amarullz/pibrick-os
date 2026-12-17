@@ -8,7 +8,7 @@ log "Running minimal first-boot configuration"
 log "Enabling NetworkManager and GDM3"
 systemctl enable NetworkManager.service
 
-# GDM3 is used for both desktop variants, including KDE.
+# Enable GDM3 for the GNOME desktop.
 install -d -m 0755 /etc/systemd/system/graphical.target.wants /etc/X11
 systemctl enable gdm3.service
 

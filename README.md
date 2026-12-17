@@ -8,10 +8,8 @@ Available editions:
 
 -   **Minimal** --- lightweight console-based system with piBrick
     drivers and hardware support.
--   **GNOME Full** --- GNOME desktop with selected applications and
-    customizations.
--   **KDE Plasma Desktop** --- regular KDE Plasma desktop (not Plasma
-    Mobile).
+-   **GNOME** --- a complete but lean GNOME desktop with essential
+    applications, themes, wallpapers and piBrick customizations.
 
 piBrick OS retains the underlying Raspberry Pi OS/Debian package
 identity and repositories. Its own release version is reported
@@ -82,12 +80,10 @@ pibrick-os/
 ├── firstboot/
 │   ├── minimal-firstboot.sh
 │   ├── gnome-firstboot.sh
-│   ├── kde-firstboot.sh
 │   └── firstboot-runner.template
 ├── guest/
 │   ├── minimal-install.sh
-│   ├── gnome-install.sh
-│   └── kde-install.sh
+│   └── gnome-install.sh
 ├── container/
 │   ├── Dockerfile
 │   └── build-image.sh
@@ -132,7 +128,6 @@ Image names use the version and Jakarta build date:
 ``` text
 pibrick-os-0.1.0-BETA-minimal-20261217-1.img
 pibrick-os-0.1.0-BETA-gnome-20261217-1.img
-pibrick-os-0.1.0-BETA-kde-20261217-1.img
 ```
 
 The date is `YYYYMMDD`; only the per-day counter is separated by a
@@ -169,15 +164,15 @@ The wizard supports:
 
 -   Clean Raspberry Pi OS `.img` or `.img.xz` from `images/`.
 -   Existing minimal piBrick `.img` from `output/minimal/`.
--   Minimal-only build, GNOME Full, or KDE Plasma Desktop.
+-   Minimal-only build or GNOME desktop.
 -   Beta or Stable Raspberry Pi OS channel and driver ref when starting
     from a clean image.
 -   Resumable workspaces after a failed build.
 
-A clean Raspberry Pi OS source selected for a GNOME or KDE build goes
-through the Minimal stage first. The minimal image is exported and then
-used as the base for the selected desktop stage. Selecting an existing
-minimal image skips the Minimal stage.
+A clean Raspberry Pi OS source selected for a GNOME build goes through
+the Minimal stage first. The minimal image is exported and then used as
+the base for the GNOME stage. Selecting an existing minimal image skips
+the Minimal stage.
 
 Minimal and desktop builds are exported as raw `.img` files. The build
 never compresses images.
@@ -195,9 +190,6 @@ The build stages install a one-shot systemd service that runs after
 -   **GNOME:** runs minimal firstboot tasks, sets `graphical.target`,
     enables GDM3 and NetworkManager, and compiles the GNOME extension
     defaults.
--   **KDE:** runs minimal firstboot tasks, sets `graphical.target`, and
-    enables GDM3 and NetworkManager.
-
 After successful execution, the firstboot runner removes
 `/root/firstboot`, its one-shot service unit and enablement symlink,
 then reboots. The persistent console font service remains installed.
@@ -227,10 +219,14 @@ This stops only the piBrick builder container.
 ## Notes
 
 -   Minimal source images remain separate from full desktop outputs.
--   Full desktop builds operate on an independent copy of the minimal
-    image.
+-   GNOME builds operate on an independent copy of the minimal image.
+-   GNOME uses `--no-install-recommends` and omits optional applications
+    such as LibreOffice, Evolution, Maps, Weather, Rhythmbox, Help and
+    Tour while retaining the core desktop, settings, file manager,
+    terminal, software manager, themes, wallpapers and extensions.
+-   The minimal stage removes obsolete versioned CM5 kernel and header
+    packages while preserving the selected kernel, matching headers and
+    Raspberry Pi kernel metapackages.
 -   Full images are expanded to 8 GiB; minimal images retain their
     smaller root partition.
--   GNOME and KDE both use GDM3. KDE is regular Plasma Desktop, not
-    Plasma Mobile.
 -   Do not delete `work/` if you need to resume a failed build.

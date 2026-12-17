@@ -1,13 +1,26 @@
-# GNOME full desktop based on TheMaroonHatHacker/gnomeforpi full install.
-gnome
+# piBrick GNOME desktop: complete core desktop, selected essentials only.
+# Installed with --no-install-recommends to avoid optional application bundles.
 gnome-core
-gnome-software
 gnome-shell
+gnome-session
+gnome-control-center
+gnome-settings-daemon
+gnome-software
 gnome-tweaks
+gnome-terminal
+gnome-text-editor
+nautilus
+file-roller
+evince
 gnome-themes-extra
+gnome-backgrounds
 adwaita-icon-theme
+adwaita-qt
+sound-theme-freedesktop
+dmz-cursor-theme
 network-manager-gnome
 xorg
+gdm3
 rpi-chromium-mods
 chromium
 piclone
