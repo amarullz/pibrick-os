@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+CLI=/usr/bin/reboot-into
+TITLE="REBOOT INTO"
+
+command -v zenity >/dev/null 2>&1 || {
+    echo "zenity is required" >&2
+    exit 1
+}
+command -v sudo >/dev/null 2>&1 || {
+    zenity --error --title="$TITLE" --text="sudo is required."
+    exit 1
+}
+[[ -x "$CLI" ]] || {
+    zenity --error --title="$TITLE" --text="reboot-into is not installed."
+    exit 1
+}
+
+# A single Zenity question dialog with two action buttons and Cancel.
+# The extra button's label is returned on stdout when selected.
+choice=""
+if ! choice="$(zenity --question \
+    --title="$TITLE" \
+    --text="Select the storage device to boot from:" \
+    --width=440 \
+    --ok-label="Reboot Into NVMe" \
+    --extra-button="Reboot Into eMMC/microSD" \
+    --cancel-label="Cancel")"; then
+    exit 0
+fi
+
+case "$choice" in
+    "Reboot Into eMMC/microSD")
+        target=mmc
+        ;;
+    "")
+        target=nvme
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+if [[ "$target" == nvme ]] &&
+   ! lsblk -dnro NAME,TYPE 2>/dev/null |
+       awk '$2=="disk" && $1 ~ /^nvme[0-9]+n[0-9]+$/ {found=1} END {exit !found}'; then
+    zenity --error --title="$TITLE" --text="No NVMe storage is available."
+    exit 1
+fi
+
+# The image installer grants this user NOPASSWD only for these exact commands.
+# -n guarantees the GUI will never prompt for a password.
+if output="$(sudo -n "$CLI" -r "$target" 2>&1)"; then
+    exit 0
+else
+    status=$?
+    zenity --error --title="$TITLE" \
+        --text="Could not reboot:\\n\\n${output:-Passwordless permission is not configured.}"
+    exit "$status"
+fi

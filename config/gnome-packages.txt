@@ -28,3 +28,4 @@ gnome-shell-extension-manager
 gnome-shell-extensions
 gnome-shell-extension-blur-my-shell
 dconf-cli
+zenity

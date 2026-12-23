@@ -1,0 +1,13 @@
+[Unit]
+Description=Synchronize piBrick one-time reboot order with current root disk
+After=local-fs.target
+Before=multi-user.target
+ConditionPathExists=/usr/bin/vcmailbox
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/reboot-into --sync-current
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

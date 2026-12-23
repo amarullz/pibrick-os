@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Reboot Into
+Comment=Choose the storage device for the next boot
+Exec=/usr/bin/reboot-into-gui
+Icon=system-reboot
+Terminal=false
+Categories=System;
+StartupNotify=true

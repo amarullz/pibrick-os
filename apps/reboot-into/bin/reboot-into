@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+VCMAILBOX="${VCMAILBOX:-vcmailbox}"
+
+usage() {
+cat <<'EOF'
+Usage:
+  reboot-into nvme                 Set next boot to NVMe
+  reboot-into mmc|emmc|sdcard      Set next boot to eMMC/microSD
+  reboot-into -r nvme|mmc          Set boot target and reboot now
+  reboot-into --sync-current       Synchronize with the current root disk
+EOF
+}
+
+die() { echo "reboot-into: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
+
+root_disk() {
+    local src dev name type
+    need findmnt
+    need lsblk
+    src="$(findmnt -n -o SOURCE --target / 2>/dev/null || true)"
+    [[ -n "$src" ]] || die "Cannot determine root filesystem source."
+    src="${src%%\[*}"
+    dev="$(readlink -f -- "$src" 2>/dev/null || true)"
+    [[ -b "$dev" ]] || die "Root filesystem is not backed by an identifiable block device: $src"
+
+    while read -r name type; do
+        [[ "$type" == disk ]] || continue
+        name="${name##*/}"
+        case "$name" in
+            nvme[0-9]*n[0-9]*|mmcblk[0-9]*) echo "/dev/$name"; return 0 ;;
+        esac
+    done < <(lsblk -s -nrpo NAME,TYPE "$dev")
+    die "Cannot identify an NVMe or MMC disk backing root ($dev)."
+}
+
+available() {
+    local target name type
+    target="$1"
+    need lsblk
+    while read -r name type; do
+        [[ "$type" == disk ]] || continue
+        case "$target:$name" in
+            nvme:nvme[0-9]*n[0-9]*) return 0 ;;
+            mmc:mmcblk[0-9]*) return 0 ;;
+        esac
+    done < <(lsblk -dnro NAME,TYPE)
+    return 1
+}
+
+set_order() {
+    local target label order
+    target="$1"
+    case "$target" in
+        nvme)
+            label="NVMe"; order="0xf16"
+            available nvme || die "No NVMe Storage available"
+            ;;
+        mmc)
+            label="eMMC/microSD"; order="0xf61"
+            available mmc || die "No eMMC/microSD storage available"
+            ;;
+        *) die "Unknown target: $target" ;;
+    esac
+
+    [[ "$EUID" -eq 0 ]] || die "Permission denied. Run with sudo."
+    need "$VCMAILBOX"
+    echo "Setting next boot to $label..."
+    "$VCMAILBOX" 0x0003808b 4 4 "$order" || die "Failed to set one-time reboot order."
+    echo "Set next boot to $label"
+}
+
+sync_current() {
+    local disk name
+    [[ "$EUID" -eq 0 ]] || die "--sync-current must run as root."
+    disk="$(root_disk)"
+    name="${disk##*/}"
+    case "$name" in
+        nvme[0-9]*n[0-9]*) set_order nvme ;;
+        mmcblk[0-9]*) set_order mmc ;;
+        *) die "Unsupported root disk: $disk" ;;
+    esac
+}
+
+main() {
+    local reboot=0 target
+    case "${1:-}" in
+        --help|-h) usage; return 0 ;;
+        --sync-current) [[ $# -eq 1 ]] || { usage >&2; return 2; }; sync_current; return ;;
+        -r) reboot=1; shift ;;
+        "") usage >&2; return 2 ;;
+    esac
+    [[ $# -eq 1 ]] || { usage >&2; return 2; }
+    case "$1" in
+        nvme) target=nvme ;;
+        mmc|emmc|sdcard) target=mmc ;;
+        *) die "Unknown target '$1'." ;;
+    esac
+    set_order "$target"
+    if (( reboot )); then
+        [[ "$EUID" -eq 0 ]] || die "Reboot requires root."
+        need systemctl
+        echo "Rebooting now..."
+        systemctl reboot
+    fi
+}
+main "$@"

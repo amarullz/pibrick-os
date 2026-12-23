@@ -15,5 +15,62 @@ rm -rf "$ROOT"
 rm -f "$SERVICE" /etc/systemd/system/multi-user.target.wants/pibrick-firstboot.service
 systemctl daemon-reload
 sync
+
+configure_boot_order() {
+    local root_source
+    local root_device
+    local disk_device
+    local disk_name
+    local boot_order=""
+
+    root_source="$(findmnt -n -o SOURCE /)"
+    root_source="${root_source%%[*}"
+
+    root_device="$(readlink -f "$root_source")"
+
+    if [[ ! -b "$root_device" ]]; then
+        echo "WARNING: Cannot identify root block device: $root_source"
+        return 1
+    fi
+
+    # Walk the block-device dependency tree to find the physical disk.
+    while read -r device type; do
+        [[ "$type" == "disk" ]] || continue
+
+        disk_device="$device"
+        disk_name="${device##*/}"
+
+        case "$disk_name" in
+            nvme[0-9]*n[0-9]*)
+                boot_order="0xf16"
+                ;;
+            mmcblk[0-9]*)
+                boot_order="0xf61"
+                ;;
+        esac
+
+        [[ -n "$boot_order" ]] && break
+    done < <(lsblk -s -nrpo NAME,TYPE "$root_device")
+
+    if [[ -z "$boot_order" ]]; then
+        echo "WARNING: Cannot determine boot device for $root_device"
+        return 1
+    fi
+
+    echo "Root filesystem: $root_source"
+    echo "Physical disk:   $disk_device"
+    echo "Boot order:      $boot_order"
+
+    if ! command -v vcmailbox >/dev/null 2>&1; then
+        echo "WARNING: vcmailbox not found"
+        return 1
+    fi
+
+    vcmailbox 0x0003808b 4 4 "$boot_order"
+}
+
+echo "Configuring EEPROM boot order..."
+configure_boot_order || echo "WARNING: Boot order configuration skipped"
+
 echo "[piBrick firstboot] Rebooting"
 systemctl reboot
